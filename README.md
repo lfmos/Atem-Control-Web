@@ -6,6 +6,7 @@
 
 [![CI](https://github.com/lfmos/Atem-Control-Web/actions/workflows/checks.yml/badge.svg)](https://github.com/lfmos/Atem-Control-Web/actions/workflows/checks.yml)
 ![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Status](https://img.shields.io/badge/status-release%20candidate-orange)
 
 [Português](README.pt-BR.md) · [Offline demo](demo/index.html) · [Architecture](docs/architecture.md) · [Security](SECURITY.md)
@@ -51,19 +52,19 @@ Prerequisites: Node.js 22+, npm, ATEM Mini Pro over Ethernet, and a trusted isol
 ```sh
 git clone https://github.com/lfmos/Atem-Control-Web.git
 cd Atem-Control-Web
-npm install
+npm ci --ignore-scripts --no-audit
 ```
 
 Copy `.env.example` to `.env` (`cp .env.example .env` on Linux/macOS, `Copy-Item .env.example .env` in PowerShell), set `ATEM_IP` to the switcher address and run `npm start`. Open `http://localhost:8080` on the gateway PC. The default is loopback-only. For LAN access, follow [network configuration](docs/network.md).
 
 ## Validation and limits
 
-Run `npm test` for static checks and unit tests covering network policy and closing guards. CI also attempts dependency installation and auditing; consult the latest run rather than assuming it passed. The offline simulator was exercised in Chromium at mobile and desktop widths. The new distribution has not been validated on physical hardware; dependency versions and the reproducible lockfile remain pending. The closing sequence still requires MIX/BKGD unless Media Player 1 is already on Program. No login or TLS is implemented; never expose the controller to the Internet or guest networks.
+Run `npm test` for static checks and unit tests covering network policy and closing guards. CI installs the committed lockfile with lifecycle scripts disabled, smoke-checks dependency imports and runs npm audit; consult the latest run rather than assuming it passed. The offline simulator was exercised in Chromium at mobile and desktop widths. The new distribution has not been validated on physical hardware; the dependency lockfile is committed, but the hardware integration remains experimental. The closing sequence still requires MIX/BKGD unless Media Player 1 is already on Program. No login or TLS is implemented; never expose the controller to the Internet or guest networks.
 
 ## Release status
 
 - **2.4.0:** field-deployed baseline, installation maintained separately.
 - **2.4.1-rc.2:** portfolio/review candidate with DHCP-aware policy and ending diagnostics.
-- **Pending before stable release:** dependency lockfile and audit, physical integration checks, redistribution/license confirmation. See [changelog](CHANGELOG.md).
+- **Pending before stable release:** physical integration checks and confirmation of redistribution rights. See [changelog](CHANGELOG.md).
 
-Unofficial project, not affiliated with Blackmagic Design. Redistribution license not yet granted; third-party dependencies retain their own licenses.
+Unofficial project, not affiliated with Blackmagic Design. Original project contributions are licensed under [MIT](LICENSE); third-party dependencies retain their own licenses.
