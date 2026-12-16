@@ -1,9 +1,0 @@
-node_modules/
-.env
-.env.*
-!.env.example
-logs/
-*.log
-*.zip
-*.bak
-.DS_Store
