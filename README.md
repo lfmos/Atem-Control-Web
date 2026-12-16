@@ -1,32 +1,69 @@
+<div align="center">
+
 # ATEM Control Web
 
-[Português](README.pt-BR.md) · [Architecture](docs/architecture.md) · [Security](SECURITY.md)
+**A mobile-first control surface for live audiovisual production.**
 
-Mobile-first local web control surface for the Blackmagic ATEM Mini Pro. Built to simplify real-world audiovisual operations, with a Node.js gateway and synchronized browser controls.
+[![CI](https://github.com/lfmos/Atem-Control-Web/actions/workflows/checks.yml/badge.svg)](https://github.com/lfmos/Atem-Control-Web/actions/workflows/checks.yml)
+![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white)
+![Status](https://img.shields.io/badge/status-release%20candidate-orange)
 
-> Review candidate derived from a field-deployed 2.4.0 baseline. The public configuration and dependency manifest have not yet been validated against physical hardware. Do not replace a working installation with this draft.
+[Português](README.pt-BR.md) · [Offline demo](demo/index.html) · [Architecture](docs/architecture.md) · [Security](SECURITY.md)
 
-## Features
+</div>
 
-- Preview selection for four HDMI inputs and Media Player 1; CUT/AUTO and MIX duration.
-- Manual transition bar, monitor output selection, microphone controls and guarded end-of-service sequence.
-- Real-time state over WebSocket, reconnect backoff, two client IDs with a grace period.
-- Local operation with explicit IPv4/CIDR allowlists and HTTP Host/WebSocket Origin checks.
+## Overview
 
-## Offline demo
+ATEM Control Web is a local browser-based controller for the Blackmagic ATEM Mini Pro. The project originated from a real audiovisual workflow that needed an intuitive mobile interface, synchronized operators and reliable access without depending on the Internet. The original 2.4.0 baseline was deployed in a live production environment; this sanitized 2.4.1-rc.2 distribution is a separate release candidate, not that installation.
 
-Open `demo/index.html` in a browser. It simulates controls locally and sends no hardware commands. It is not a protocol emulator or a physical hardware test.
+<table><tr><td width="58%" valign="top">
 
-## Setup (review candidate)
+### Highlights
 
-Requires Node.js 22+, npm and an Ethernet-connected ATEM Mini Pro. Copy `.env.example` to `.env` and set `ATEM_IP` to your switcher. Run `npm install`, then `npm start`; open `http://localhost:8080`. The default binds to loopback only. To enable trusted LAN access, configure `WEB_HOST`, `LAN_IPS` (server address) and `LAN_CIDR` (allowed client subnet) together, and restrict your firewall accordingly. Do not forward the port or expose it publicly. Do not test during live production.
+- Preview selection, CUT/AUTO, adjustable MIX and manual transitions.
+- HDMI monitor output, microphone controls and guarded closing sequence.
+- Real-time WebSocket state, reconnect backoff and two client IDs with a grace period.
+- Optional interface-scoped dynamic IPv4 access; local-only default.
+- Visible reasons for closing-sequence blocks.
+- A standalone demo that never communicates with equipment.
 
-The dependency versions are provisional because the original lockfile was not included in the source archive. The original Windows deployment scripts are deliberately excluded.
+</td><td align="center"><img src="docs/images/mobile-demo.png" width="280" alt="Mobile interface in offline simulation mode"><br><sub>Actual screenshot of the offline simulator; no hardware connected.</sub></td></tr></table>
 
-## Checks
+## Try the interface
 
-`npm test` checks syntax, the Video Out control set and the absence of network transport in the demo. These checks do not verify the ATEM protocol, dependency installation, browser behavior or hardware.
+Download or clone the repository and open `demo/index.html` in a browser. Select a source, press CUT or AUTO, change Video Out, or hold the closing button. The demo is a UI simulation, not a protocol emulator. A hosted demo can be enabled separately via GitHub Pages; no hardware server should be hosted there.
 
-## Status
+## Architecture
 
-Pending: exact dependency lockfile, dependency audit, integration and hardware tests, license/redistribution confirmation, dynamic LAN discovery and end-sequence improvements. Unofficial project; not affiliated with Blackmagic Design.
+```mermaid
+flowchart LR
+  A[Mobile browser] <-->|HTTP / WebSocket| B[Node.js gateway]
+  C[Second browser] <-->|HTTP / WebSocket| B
+  B <-->|ATEM protocol / Ethernet| D[ATEM Mini Pro]
+```
+
+Node.js · Express · ws · atem-connection · Vanilla JavaScript · HTML/CSS. The gateway confirms state against the switcher and applies command guards. See [architecture](docs/architecture.md) for details.
+
+## Setup — experimental hardware distribution
+
+Prerequisites: Node.js 22+, npm, ATEM Mini Pro over Ethernet, and a trusted isolated network. Do not replace a working installation or test during live production.
+
+```sh
+git clone https://github.com/lfmos/Atem-Control-Web.git
+cd Atem-Control-Web
+npm install
+```
+
+Copy `.env.example` to `.env` (`cp .env.example .env` on Linux/macOS, `Copy-Item .env.example .env` in PowerShell), set `ATEM_IP` to the switcher address and run `npm start`. Open `http://localhost:8080` on the gateway PC. The default is loopback-only. For LAN access, follow [network configuration](docs/network.md).
+
+## Validation and limits
+
+Run `npm test` for static checks and unit tests covering network policy and closing guards. CI also attempts dependency installation and auditing; consult the latest run rather than assuming it passed. The offline simulator was exercised in Chromium at mobile and desktop widths. The new distribution has not been validated on physical hardware; dependency versions and the reproducible lockfile remain pending. The closing sequence still requires MIX/BKGD unless Media Player 1 is already on Program. No login or TLS is implemented; never expose the controller to the Internet or guest networks.
+
+## Release status
+
+- **2.4.0:** field-deployed baseline, installation maintained separately.
+- **2.4.1-rc.2:** portfolio/review candidate with DHCP-aware policy and ending diagnostics.
+- **Pending before stable release:** dependency lockfile and audit, physical integration checks, redistribution/license confirmation. See [changelog](CHANGELOG.md).
+
+Unofficial project, not affiliated with Blackmagic Design. Redistribution license not yet granted; third-party dependencies retain their own licenses.

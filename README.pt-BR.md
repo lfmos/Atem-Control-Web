@@ -1,23 +1,35 @@
 # ATEM Control Web
 
-[English](README.md)
+**Controle audiovisual em tempo real, pensado para celular e tablet.**
 
-Painel web local responsivo para o ATEM Mini Pro, desenvolvido para simplificar operações audiovisuais reais. Gateway Node.js, sincronização WebSocket e interface mobile-first.
+[English](README.md) · [Arquitetura](docs/architecture.md) · [Rede](docs/network.md) · [Segurança](SECURITY.md)
 
-**Candidato à revisão pública:** derivado da base 2.4.0 utilizada em produção, mas ainda não homologado com suas novas configurações e dependências. Não substitua a instalação atual por este pacote.
+![CI](https://github.com/lfmos/Atem-Control-Web/actions/workflows/checks.yml/badge.svg)
+
+O projeto nasceu de uma necessidade real de operação audiovisual: simplificar o controle do ATEM Mini Pro por uma interface móvel, sincronizar operadores e funcionar na rede local sem depender da internet. A base 2.4.0 foi implantada em produção; a distribuição sanitizada 2.4.1-rc.2 é uma versão candidata independente e ainda não homologada fisicamente.
+
+<img src="docs/images/mobile-demo.png" width="280" alt="Captura real da demonstração mobile, sem hardware conectado">
 
 ## Funcionalidades
 
-Seleção Preview das quatro entradas HDMI e Media Player 1, CUT/AUTO, duração MIX, passador manual, Video Out, microfones, encerramento protegido, reconexão e limite de dois identificadores de cliente.
+- Seleção Preview, CUT/AUTO, MIX e passador manual.
+- Video Out, microfones e encerramento protegido.
+- WebSocket, reconexão e limite de dois identificadores de cliente.
+- Acesso IPv4 dinâmico opcional pela interface autorizada; localhost por padrão.
+- Indicação do motivo de bloqueio do encerramento.
 
-## Demonstração
+## Experimente
 
-Abra `demo/index.html` no navegador. É uma simulação local, sem comandos para hardware.
+Baixe ou clone o repositório e abra `demo/index.html` no navegador. A demonstração simula os comandos localmente e não acessa equipamentos. A captura acima é da própria demonstração.
 
 ## Instalação experimental
 
-Node.js 22+, npm e ATEM Mini Pro por Ethernet. Copie `.env.example` para `.env`, configure `ATEM_IP`, execute `npm install` e `npm start`. Acesse `http://localhost:8080`. O acesso externo ao PC é desabilitado por padrão. Configure `WEB_HOST`, `LAN_IPS` e `LAN_CIDR` para permitir somente uma rede confiável e restrinja o firewall. Não exponha o serviço à internet.
+Requer Node.js 22+, npm, ATEM Mini Pro por Ethernet e rede isolada/confiável. Execute `npm install`, copie `.env.example` para `.env`, configure `ATEM_IP` e execute `npm start`. Abra `http://localhost:8080` no PC. Para acesso móvel, consulte [configuração de rede](docs/network.md). Não teste em horário de transmissão nem substitua a instalação de produção por esta versão candidata.
 
-`npm test` executa verificações estáticas. As dependências são provisórias: o ZIP original não possui o lockfile. Os instaladores específicos da instalação real foram excluídos.
+## Validação
 
-Pendências: confirmar dependências e licenciamento, testar integração física, revisar acesso por IP dinâmico e travas do encerramento. Projeto não oficial, sem vínculo com Blackmagic Design.
+`npm test` verifica sintaxe, controles Video Out, isolamento da demo, política de rede e travas do encerramento. A demo foi exercitada em Chromium em dimensões móveis e desktop. A CI também tenta instalar e auditar dependências; confira o resultado da execução. Os testes não homologam o ATEM físico. O lockfile e a licença de redistribuição ainda precisam de confirmação. Não há autenticação ou TLS; não exponha à internet ou redes de visitantes.
+
+A sequência de encerramento continua protegida: exige MIX/BKGD, exceto quando o Media Player 1 já está no Program. A alteração automática dessas configurações ainda não foi homologada.
+
+Projeto independente, sem vínculo com Blackmagic Design. Licença de redistribuição ainda não concedida; dependências de terceiros mantêm suas licenças.

@@ -8,11 +8,14 @@ const http = require('http');
 const { WebSocketServer, WebSocket } = require('ws');
 const { Atem, Enums } = require('atem-connection');
 
-const VERSION = '2.4.0';
+const VERSION = '2.4.1-rc.2';
+const { createPolicy, normalizeIp } = require('./src/network');
+const { endingBlockReason } = require('./src/ending');
 
 const ATEM_IP = process.env.ATEM_IP;
 if (require('node:net').isIP(ATEM_IP || '') !== 4) throw new Error('Set ATEM_IP to the switcher IPv4 address');
 const WEB_HOST = process.env.WEB_HOST || '127.0.0.1';
+if (!['127.0.0.1', '0.0.0.0'].includes(WEB_HOST)) throw new Error('WEB_HOST must be 127.0.0.1 or 0.0.0.0');
 const WEB_PORT = Number(process.env.WEB_PORT || 8080);
 if (WEB_PORT !== 8080) throw new Error('Only port 8080 is supported by this baseline');
 const LAN_IPS = [...new Set((process.env.LAN_IPS || process.env.LAN_IP || '127.0.0.1').split(',').map(v => v.trim()).filter(Boolean))];
@@ -25,9 +28,11 @@ const ATEM_RECONNECT_MIN_MS = 1000;
 const ATEM_RECONNECT_MAX_MS = 15000;
 const MAX_WS_PAYLOAD = 4096;
 const COMMAND_COOLDOWN_MS = 35;
+const MAX_WS_CLIENTS = 8;
+const MAX_MESSAGES_PER_SECOND = 120;
 
 const ALLOWED_INPUTS = new Set([1, 2, 3, 4, 3010]);
-const ALLOWED_VIDEO_OUT = new Set([1, 2, 3, 4, 9001, 10010]);
+const ALLOWED_VIDEO_OUT = new Set([1, 2, 3, 4, 9001]);
 
 // Fairlight MIC input ids are stable; source ids are discovered dynamically
 // from the live ATEM state because each input may be Stereo or Split Mono.
@@ -95,63 +100,11 @@ console.error = (...args) => { writeLog('ERROR', args); nativeConsole.error(...a
 // Network access control
 // -----------------------------------------------------------------------------
 
-function normalizeIp(value) {
-    if (!value) return '';
-    if (value.startsWith('::ffff:')) return value.slice(7);
-    if (value === '::1') return '127.0.0.1';
-    return value;
-}
-
-function ipv4ToInt(ip) {
-    const parts = ip.split('.').map(Number);
-    if (parts.length !== 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)) return null;
-    return (((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3]) >>> 0;
-}
-
-function ipInCidr(ip, cidr) {
-    const [network, prefixText] = cidr.split('/');
-    const prefix = Number(prefixText);
-    const ipInt = ipv4ToInt(ip);
-    const netInt = ipv4ToInt(network);
-    if (ipInt == null || netInt == null || !Number.isInteger(prefix) || prefix < 0 || prefix > 32) return false;
-    const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
-    return (ipInt & mask) === (netInt & mask);
-}
-
-if (!LAN_IPS.length || LAN_IPS.some(ip => require('node:net').isIP(ip) !== 4 || !ipInCidr(ip, LAN_CIDR))) {
-    throw new Error('LAN_IPS must contain IPv4 addresses inside LAN_CIDR');
-}
-
-function isLoopback(ip) {
-    return ip === '127.0.0.1';
-}
-
-function isAllowedConnection(socket) {
-    const remote = normalizeIp(socket.remoteAddress);
-    const local = normalizeIp(socket.localAddress);
-
-    if (isLoopback(remote)) return true;
-
-    // Even though Node listens on 0.0.0.0 for boot reliability, LAN clients are
-    // accepted only when they reached the intended LAN interface/address.
-    return LAN_IPS.includes(local) && ipInCidr(remote, LAN_CIDR);
-}
-
-function validateHost(request) {
-    const local = normalizeIp(request.socket.localAddress);
-    const remote = normalizeIp(request.socket.remoteAddress);
-    const port = WEB_PORT === 80 ? '' : `:${WEB_PORT}`;
-    const host = String(request.headers.host || '').toLowerCase();
-    if (isLoopback(local) && isLoopback(remote)) {
-        return host === `127.0.0.1${port}` || host === `localhost${port}`;
-    }
-    return LAN_IPS.includes(local) && host === `${local}${port}`;
-}
-
-function validateOrigin(request) {
-    if (!validateHost(request)) return false;
-    return request.headers.origin === `http://${request.headers.host}`;
-}
+const networkPolicy = createPolicy({ ips: LAN_IPS, cidr: LAN_CIDR, port: WEB_PORT,
+    iface: process.env.LAN_INTERFACE || '', hostname: process.env.LAN_HOSTNAME || '' });
+const isAllowedConnection = networkPolicy.allowed;
+const validateHost = networkPolicy.host;
+const validateOrigin = networkPolicy.origin;
 
 // -----------------------------------------------------------------------------
 // HTTP / WebSocket
@@ -182,7 +135,7 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD, pe
 server.on('upgrade', (request, socket, head) => {
     try {
         const url = new URL(request.url, 'http://localhost');
-        if (url.pathname !== '/ws' || !isAllowedConnection(request.socket) || !validateOrigin(request)) {
+        if (wss.clients.size >= MAX_WS_CLIENTS || url.pathname !== '/ws' || !isAllowedConnection(request.socket) || !validateOrigin(request)) {
             socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
             socket.destroy();
             return;
@@ -555,17 +508,17 @@ function endingSignature() {
         audioSignature([1, 2])]);
 }
 
-function endingReady() {
+function getEndingBlockReason() {
     const me = getME();
     const selection = me?.transitionProperties?.nextSelection;
     const bgOnly = selection === 1 || (Array.isArray(selection) && selection.length === 1 && selection[0] === 1);
-    return Boolean(atemConnected && me && !endingBusy && !audioCommandBusy && !transitionLock &&
-        !tbarOwnerDeviceId && !tbarPumpRunning && !manualPartialSession && !me.transitionPosition?.inTransition &&
-        Number(me.transitionPosition?.handlePosition ?? 0) === 0 &&
-        me.programInput != null && me.previewInput != null &&
-        (me.programInput === 3010 || (getTransitionStyleName(me.transitionProperties?.nextStyle) === 'MIX' && bgOnly && Number.isInteger(me.transitionSettings?.mix?.rate))) &&
-        [1, 2].every(m => getMicAudioState(m).available));
+    return endingBlockReason({ connected: atemConnected, me, endingBusy, audioBusy: audioCommandBusy,
+        transitionBusy: Boolean(transitionLock), tbarBusy: Boolean(tbarOwnerDeviceId), tbarPump: tbarPumpRunning,
+        partial: Boolean(manualPartialSession), mix: getTransitionStyleName(me?.transitionProperties?.nextStyle) === 'MIX',
+        bgOnly, micsAvailable: [1, 2].every(m => getMicAudioState(m).available) });
 }
+
+function endingReady() { return getEndingBlockReason() === null; }
 
 async function runEnding(expected) {
     if (!endingReady() || activeWebCommands !== 1 || expected !== endingSignature()) {
@@ -631,7 +584,7 @@ function buildCoreState() {
     return {
         type: 'state',
         version: VERSION,
-        lanIps: LAN_IPS,
+        lanIps: networkPolicy.addresses(),
         atemConnected,
         program: me?.programInput ?? null,
         preview: me?.previewInput ?? null,
@@ -652,6 +605,7 @@ function buildCoreState() {
         endingBusy,
         endingStage,
         endingReady: endingReady(),
+        endingBlockReason: getEndingBlockReason(),
         endingSignature: endingSignature(),
         audioMic1: getMicAudioState(1),
         audioMic2: getMicAudioState(2),
@@ -682,6 +636,7 @@ app.get('/health', (_req, res) => {
 
 function sendJSON(socket, data) {
     if (socket.readyState === WebSocket.OPEN) {
+        if (socket.isAuthorized && !socket.isAuthorized()) { socket.terminate(); return; }
         if (socket.bufferedAmount > 65536) { socket.terminate(); return; }
         socket.send(JSON.stringify(data));
     }
@@ -895,6 +850,9 @@ wss.on('connection', (socket, request) => {
         return;
     }
     record.sockets.add(socket);
+    socket.isAuthorized = () => validateOrigin(request);
+    socket.messageWindowStart = Date.now();
+    socket.messageWindowCount = 0;
     socket.isAlive = true;
     socket.lastCommandAt = 0;
 
@@ -906,6 +864,10 @@ wss.on('connection', (socket, request) => {
     broadcastState(true);
 
     socket.on('message', async (rawData, isBinary) => {
+        if (!socket.isAuthorized()) { socket.terminate(); return; }
+        const receivedAt = Date.now();
+        if (receivedAt - socket.messageWindowStart >= 1000) { socket.messageWindowStart = receivedAt; socket.messageWindowCount = 0; }
+        if (++socket.messageWindowCount > MAX_MESSAGES_PER_SECOND) { socket.close(1008, 'rate-limit'); return; }
         if (isBinary) {
             socket.close(1003, 'text-only');
             return;
@@ -920,7 +882,7 @@ wss.on('connection', (socket, request) => {
         }
 
         if (socket.readyState !== WebSocket.OPEN) return;
-        if (!message || typeof message.type !== 'string') return;
+        if (!message || typeof message.type !== 'string' || !/^[a-zA-Z]{1,24}$/.test(message.type)) return;
 
         // Continuous T-bar traffic must never lose start/commit/release because
         // of the generic button cooldown. Movement frequency is already bounded
@@ -1118,7 +1080,7 @@ wss.on('connection', (socket, request) => {
 
 const heartbeatTimer = setInterval(() => {
     for (const socket of wss.clients) {
-        if (socket.isAlive === false) {
+        if (socket.isAlive === false || (socket.isAuthorized && !socket.isAuthorized())) {
             socket.terminate();
             continue;
         }
@@ -1140,7 +1102,7 @@ server.listen(WEB_PORT, WEB_HOST, () => {
     console.log(`ATEM CONTROL ${VERSION}`);
     console.log('===========================================');
     console.log(`HTTP listen: ${WEB_HOST}:${WEB_PORT}`);
-    console.log(`LAN permitido: ${LAN_IPS.join(', ')} <- ${LAN_CIDR}`);
+    console.log(`LAN permitido: ${networkPolicy.addresses().join(', ')} <- ${LAN_CIDR}`);
     console.log(`ATEM: ${ATEM_IP}`);
     console.log(`WebSocket: /ws | limite ${MAX_DEVICES}`);
     console.log(`Log: ${LOG_FILE}`);

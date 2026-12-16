@@ -1,6 +1,6 @@
 {
   "name": "atem-control-web",
-  "version": "2.4.0",
+  "version": "2.4.1-rc.2",
   "private": true,
   "description": "Local-network control surface for ATEM Mini Pro",
   "scripts": {

@@ -62,12 +62,13 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;touch-action:manip
     let tbarLastSendAt = 0;
     const cancelHolds = [];
 
-    let deviceId = localStorage.getItem('atemDeviceId');
+    let deviceId;
+    try { deviceId = localStorage.getItem('atemDeviceId'); } catch {}
     if (!deviceId) {
         deviceId = (window.crypto && crypto.randomUUID)
             ? crypto.randomUUID().replaceAll('-', '_')
             : 'dev_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2);
-        localStorage.setItem('atemDeviceId', deviceId);
+        try { localStorage.setItem('atemDeviceId', deviceId); } catch {}
     }
 
     function setStatus(text, kind = '') {
@@ -137,6 +138,7 @@ button,input{font:inherit}button{color:inherit;cursor:pointer;touch-action:manip
     function updateLocks() {
         const online = Boolean(synced && state?.atemConnected && !state?.endingBusy);
         endingButton.disabled = !online || !state?.endingReady;
+        endingButton.querySelector('.holdhint').textContent = state?.endingBusy ? 'Aguarde' : !online ? 'Sem conexão' : state?.endingReady ? 'Segure 1,5 s' : (state?.endingBlockReason || 'Indisponível');
         endingButton.querySelector('.label').textContent = state?.endingBusy ? 'ENCERRANDO · ' + (state.endingStage || '...') : 'ENCERRAR';
         const transitionBusy = Boolean(state?.transitionLocked || state?.inTransition);
         const otherTbar = Boolean(state?.tbarBusy && !state?.tbarOwnedByYou);
