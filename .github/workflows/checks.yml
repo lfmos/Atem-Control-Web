@@ -27,3 +27,11 @@ jobs:
       - run: npm install --ignore-scripts --no-audit
       - run: node -e "require('express'); require('ws'); require('atem-connection')"
       - run: npm audit --omit=dev --audit-level=moderate
+      - name: Export reproducible lockfile
+        run: cat package-lock.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-lockfile
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 7
